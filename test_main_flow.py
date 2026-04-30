@@ -24,6 +24,16 @@ from core.visualizer import (
     create_box_plot, create_violin_plot, create_scatter_plot,
     create_stacked_bar_plot, create_line_plot, create_3d_scatter_plot
 )
+from core.feature_selector import (
+    FeatureSelector, FeatureSelectionResult,
+    prepare_data_for_feature_selection, filter_numeric_columns,
+    select_features_random_forest, select_features_extra_trees
+)
+from core.classifier import (
+    Classifier, ClassifierResult, preprocess_data,
+    train_logistic_regression, train_random_forest,
+    calculate_accuracy
+)
 
 
 SAMPLE_CSV_CONTENT = """sepal_length,sepal_width,petal_length,petal_width,species
@@ -400,6 +410,239 @@ def test_file_read_flow():
         return False
 
 
+def test_feature_selection(df):
+    print("\n" + "=" * 60)
+    print("TEST 7: Verifying feature selection core functions")
+    print("=" * 60)
+    
+    tests_passed = 0
+    total_tests = 0
+    
+    print("\n--- Data Preparation ---")
+    total_tests += 1
+    try:
+        numeric_df = filter_numeric_columns(df, keep_columns=['species'])
+        print(f"✅ filter_numeric_columns() works")
+        print(f"   - Original shape: {df.shape}")
+        print(f"   - Filtered shape: {numeric_df.shape}")
+        print(f"   - Columns: {list(numeric_df.columns)}")
+        
+        col_names = ['sepal_length', 'sepal_width', 'petal_length', 'petal_width', 'species']
+        X, Y, feature_names = prepare_data_for_feature_selection(numeric_df, col_names)
+        print(f"✅ prepare_data_for_feature_selection() works")
+        print(f"   - X shape: {X.shape}")
+        print(f"   - Y shape: {Y.shape}")
+        print(f"   - Feature names: {feature_names}")
+        
+        tests_passed += 1
+    except Exception as e:
+        print(f"❌ Data preparation failed: {e}")
+        import traceback
+        traceback.print_exc()
+    
+    print("\n--- Feature Selection Methods ---")
+    
+    total_tests += 1
+    try:
+        col_names = ['sepal_length', 'sepal_width', 'petal_length', 'petal_width', 'species']
+        X, Y, feature_names = prepare_data_for_feature_selection(numeric_df, col_names)
+        
+        result = select_features_random_forest(X, Y, feature_names)
+        print(f"✅ select_features_random_forest() works")
+        print(f"   - Method: {result.method_name}")
+        print(f"   - Feature importance: {result.sorted_importance}")
+        print(f"   - Top 2 features: {result.get_top_features(2)}")
+        
+        plot_df = result.get_plot_dataframe()
+        print(f"✅ get_plot_dataframe() works - shape: {plot_df.shape}")
+        
+        fig = result.create_importance_plot()
+        print(f"✅ create_importance_plot() works - Plotly Figure created")
+        
+        tests_passed += 1
+    except Exception as e:
+        print(f"❌ Random Forest feature selection failed: {e}")
+        import traceback
+        traceback.print_exc()
+    
+    total_tests += 1
+    try:
+        result = select_features_extra_trees(X, Y, feature_names)
+        print(f"✅ select_features_extra_trees() works")
+        print(f"   - Method: {result.method_name}")
+        print(f"   - Feature importance: {result.sorted_importance}")
+        tests_passed += 1
+    except Exception as e:
+        print(f"❌ Extra Trees feature selection failed: {e}")
+        import traceback
+        traceback.print_exc()
+    
+    print("\n--- FeatureSelector Class ---")
+    total_tests += 1
+    try:
+        selector = FeatureSelector(random_state=42)
+        print(f"✅ FeatureSelector instantiated")
+        
+        result = selector.select_with_random_forest(X, Y, feature_names, n_estimators=50)
+        print(f"✅ select_with_random_forest() works")
+        print(f"   - Importance dict: {result.importance_dict}")
+        
+        tests_passed += 1
+    except Exception as e:
+        print(f"❌ FeatureSelector class failed: {e}")
+        import traceback
+        traceback.print_exc()
+    
+    print(f"\n✅ Feature Selection: {tests_passed}/{total_tests} tests passed")
+    return tests_passed == total_tests
+
+
+def test_data_preprocessing_for_classification(df):
+    print("\n" + "=" * 60)
+    print("TEST 8: Verifying data preprocessing for classification")
+    print("=" * 60)
+    
+    tests_passed = 0
+    total_tests = 0
+    
+    total_tests += 1
+    try:
+        numeric_df = df.copy()
+        numeric_df['species'] = numeric_df['species'].map({'setosa': 0, 'versicolor': 1, 'virginica': 2})
+        
+        x_iloc_list = [0, 1, 2, 3]
+        y_iloc = 4
+        
+        X_train, X_test, y_train, y_test = preprocess_data(
+            numeric_df, x_iloc_list, y_iloc, test_size=0.2, random_state=0
+        )
+        
+        print(f"✅ preprocess_data() works")
+        print(f"   - X_train shape: {X_train.shape}")
+        print(f"   - X_test shape: {X_test.shape}")
+        print(f"   - y_train shape: {y_train.shape}")
+        print(f"   - y_test shape: {y_test.shape}")
+        
+        print(f"   - X_train mean: {X_train.mean(axis=0).round(4)}")
+        print(f"   - X_train std: {X_train.std(axis=0).round(4)}")
+        print(f"   - X_test mean: {X_test.mean(axis=0).round(4)}")
+        
+        tests_passed += 1
+        return X_train, X_test, y_train, y_test
+    except Exception as e:
+        print(f"❌ Data preprocessing failed: {e}")
+        import traceback
+        traceback.print_exc()
+        return None, None, None, None
+    
+    print(f"\n✅ Data Preprocessing: {tests_passed}/{total_tests} tests passed")
+    return None, None, None, None
+
+
+def test_classification_models(X_train, X_test, y_train, y_test):
+    print("\n" + "=" * 60)
+    print("TEST 9: Verifying classification models")
+    print("=" * 60)
+    
+    tests_passed = 0
+    total_tests = 0
+    
+    if X_train is None:
+        print("❌ Skipping classification tests - preprocessing failed")
+        return False
+    
+    print("\n--- Logistic Regression ---")
+    total_tests += 1
+    try:
+        result = train_logistic_regression(X_train, X_test, y_train, y_test)
+        print(f"✅ train_logistic_regression() works")
+        print(f"   - Model name: {result.model_name}")
+        print(f"   - Accuracy: {result.accuracy:.4f}")
+        print(f"   - Confusion matrix:\n{result.confusion_matrix_data}")
+        
+        report_df = result.get_report_df()
+        print(f"✅ get_report_df() works - shape: {report_df.shape}")
+        
+        cm_df = result.get_confusion_matrix_df()
+        print(f"✅ get_confusion_matrix_df() works - shape: {cm_df.shape}")
+        
+        tests_passed += 1
+    except Exception as e:
+        print(f"❌ Logistic Regression failed: {e}")
+        import traceback
+        traceback.print_exc()
+    
+    print("\n--- Random Forest ---")
+    total_tests += 1
+    try:
+        result = train_random_forest(X_train, X_test, y_train, y_test)
+        print(f"✅ train_random_forest() works")
+        print(f"   - Model name: {result.model_name}")
+        print(f"   - Accuracy: {result.accuracy:.4f}")
+        
+        print(f"   - Classification report dict keys: {list(result.classification_report_dict.keys())}")
+        
+        tests_passed += 1
+    except Exception as e:
+        print(f"❌ Random Forest failed: {e}")
+        import traceback
+        traceback.print_exc()
+    
+    print("\n--- Classifier Class ---")
+    total_tests += 1
+    try:
+        classifier = Classifier(X_train, X_test, y_train, y_test, model_dir="test_model")
+        print(f"✅ Classifier instantiated")
+        
+        result = classifier.train_knn()
+        print(f"✅ train_knn() works")
+        print(f"   - Model name: {result.model_name}")
+        print(f"   - Accuracy: {result.accuracy:.4f}")
+        print(f"   - Model saved to: {result.model_path}")
+        
+        result = classifier.train_svm(kernel_type="linear")
+        print(f"✅ train_svm() with linear kernel works")
+        print(f"   - Model name: {result.model_name}")
+        print(f"   - Accuracy: {result.accuracy:.4f}")
+        
+        result = classifier.train_naive_bayes()
+        print(f"✅ train_naive_bayes() works")
+        print(f"   - Model name: {result.model_name}")
+        print(f"   - Accuracy: {result.accuracy:.4f}")
+        
+        result = classifier.train_decision_tree()
+        print(f"✅ train_decision_tree() works")
+        print(f"   - Model name: {result.model_name}")
+        print(f"   - Accuracy: {result.accuracy:.4f}")
+        
+        tests_passed += 1
+    except Exception as e:
+        print(f"❌ Classifier class failed: {e}")
+        import traceback
+        traceback.print_exc()
+    
+    print("\n--- Utility Functions ---")
+    total_tests += 1
+    try:
+        from sklearn.metrics import confusion_matrix as sk_cm
+        y_true = np.array([0, 0, 1, 1, 2, 2])
+        y_pred = np.array([0, 1, 1, 1, 2, 2])
+        cm = sk_cm(y_true, y_pred)
+        acc = calculate_accuracy(cm)
+        print(f"✅ calculate_accuracy() works")
+        print(f"   - Confusion matrix:\n{cm}")
+        print(f"   - Calculated accuracy: {acc:.4f}")
+        
+        tests_passed += 1
+    except Exception as e:
+        print(f"❌ Utility functions failed: {e}")
+        import traceback
+        traceback.print_exc()
+    
+    print(f"\n✅ Classification Models: {tests_passed}/{total_tests} tests passed")
+    return tests_passed == total_tests
+
+
 def main():
     print("\n" + "=" * 60)
     print("STREAMLIT MAIN FLOW VERIFICATION")
@@ -411,6 +654,9 @@ def main():
     print("4. All visualization core functions")
     print("5. All data cleaning core functions")
     print("6. Simulated file upload flow")
+    print("7. Feature selection core functions")
+    print("8. Data preprocessing for classification")
+    print("9. Classification models training")
     
     results = {}
     
@@ -428,6 +674,13 @@ def main():
         results['data_cleaning'] = test_data_cleaning_functions(df)
         
         results['file_read_flow'] = test_file_read_flow()
+        
+        results['feature_selection'] = test_feature_selection(df)
+        
+        X_train, X_test, y_train, y_test = test_data_preprocessing_for_classification(df)
+        results['data_preprocessing'] = X_train is not None
+        
+        results['classification_models'] = test_classification_models(X_train, X_test, y_train, y_test)
     
     print("\n" + "=" * 60)
     print("FINAL RESULTS")
@@ -443,13 +696,16 @@ def main():
     print("\n" + "=" * 60)
     if all_passed:
         print("🎉 ALL TESTS PASSED!")
-        print("   The main data flow is working correctly.")
+        print("   The complete data flow is working correctly.")
         print("   - Sample CSV data: OK")
         print("   - temp_data/test.csv flow: OK")
         print("   - Data preview: OK")
         print("   - Visualization functions: OK")
         print("   - Data cleaning functions: OK")
         print("   - File upload simulation: OK")
+        print("   - Feature selection: OK")
+        print("   - Data preprocessing: OK")
+        print("   - Classification models: OK")
     else:
         print("⚠️ SOME TESTS FAILED!")
         print("   Please check the errors above.")
